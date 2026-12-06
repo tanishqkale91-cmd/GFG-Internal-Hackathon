@@ -45,7 +45,6 @@ router.get("/:id", verifyJWT, [
 router.patch("/:id/status", verifyJWT, authorizeRoles(USER_ROLES.DISPATCHER, USER_ROLES.ADMIN), [
     param("id").isMongoId().withMessage("Invalid emergency ID"),
     body("status").isIn(Object.values(EMERGENCY_STATUS)).withMessage("Invalid emergency status"),
-    body("assignedVehicleId").optional({ nullable: true }).isMongoId().withMessage("Invalid vehicle ID")
 ], validate, changeEmergencyStatus)
 
 export default router

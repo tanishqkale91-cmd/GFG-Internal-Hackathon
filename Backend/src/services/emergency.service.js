@@ -94,16 +94,19 @@ export const getEmergencyById = async (id, user) => {
     return mapEmergency(emergency)
 }
 
-export const updateEmergencyStatus = async (id, newStatus, { assignedVehicleId } = {}) => {
+export const updateEmergencyStatus = async (id, newStatus) => {
     if (!mongoose.isValidObjectId(id)) throw new ApiError(400, "Invalid emergency ID")
 
     const emergency = await Emergency.findById(id)
     if (!emergency) throw new ApiError(404, "Emergency not found")
 
     assertValidTransition(emergency.status, newStatus)
-    const nextVehicleId = assignedVehicleId || emergency.assignedVehicleId
-    if (emergency.status === EMERGENCY_STATUS.PENDING && newStatus === EMERGENCY_STATUS.ASSIGNED && !nextVehicleId) {
-        throw new ApiError(400, "An assignedVehicleId is required before assigning an emergency")
+    if (
+        emergency.status === EMERGENCY_STATUS.PENDING &&
+        newStatus === EMERGENCY_STATUS.ASSIGNED &&
+        !emergency.assignedVehicleId
+    ) {
+        throw new ApiError(400, "Use POST /api/vehicles/assign to assign a vehicle")
     }
 
     if (emergency.status === EMERGENCY_STATUS.ASSIGNED && newStatus === EMERGENCY_STATUS.COMPLETED) {
@@ -119,7 +122,6 @@ export const updateEmergencyStatus = async (id, newStatus, { assignedVehicleId }
         }
     }
 
-    if (assignedVehicleId) emergency.assignedVehicleId = assignedVehicleId
     emergency.status = newStatus
     await emergency.save()
     return mapEmergency(emergency)

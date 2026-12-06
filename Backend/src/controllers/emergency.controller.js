@@ -24,9 +24,7 @@ export const getEmergency = asyncHandler(async (req, res) => {
 })
 
 export const changeEmergencyStatus = asyncHandler(async (req, res) => {
-    const emergency = await updateEmergencyStatus(req.params.id, req.body.status, {
-        assignedVehicleId: req.body.assignedVehicleId
-    })
+    const emergency = await updateEmergencyStatus(req.params.id, req.body.status)
     const message = req.body.status === EMERGENCY_STATUS.COMPLETED
         ? "Emergency completed successfully"
         : "Emergency status updated successfully"
