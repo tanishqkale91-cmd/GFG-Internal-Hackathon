@@ -13,7 +13,7 @@ const locationValidation = (prefix = "currentLocation") => [
 ]
 
 // Keep this before any /:id route so "nearest" is never interpreted as an ID.
-router.get("/nearest", verifyJWT, [
+router.get("/nearest", verifyJWT, authorizeRoles(USER_ROLES.DISPATCHER, USER_ROLES.ADMIN), [
     query("lat").isFloat({ min: -90, max: 90 }).withMessage("Latitude must be between -90 and 90").toFloat(),
     query("lng").isFloat({ min: -180, max: 180 }).withMessage("Longitude must be between -180 and 180").toFloat(),
     query("type").optional().isIn(Object.values(VEHICLE_TYPES)).withMessage("Invalid vehicle type"),

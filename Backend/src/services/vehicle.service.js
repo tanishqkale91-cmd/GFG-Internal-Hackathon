@@ -47,6 +47,15 @@ export const listVehicles = async ({ type, status } = {}) => {
 
 export const updateVehicle = async (id, updates = {}) => {
     ensureValidId(id, "vehicle")
+    const existingVehicle = await Vehicle.findById(id)
+    if (!existingVehicle) throw new ApiError(404, "Vehicle not found")
+    if (updates.status === VEHICLE_STATUS.ASSIGNED) {
+        throw new ApiError(400, "Use POST /api/vehicles/assign to assign a vehicle")
+    }
+    if (updates.status !== undefined && existingVehicle.status === VEHICLE_STATUS.ASSIGNED) {
+        throw new ApiError(409, "Vehicle is on an active emergency")
+    }
+
     const fields = {}
     for (const key of ["callSign", "type", "status", "dataSource", "isActive"]) {
         if (updates[key] !== undefined) fields[key] = updates[key]
@@ -75,7 +84,7 @@ export const findNearestAvailable = async ({ lat, lng, type, limit = 5, maxDista
     const filter = {
         currentLocation: {
             $near: {
-                $geometry: toGeoPoint({ lat, lng }),
+                $geometry: toGeoPoint({ lat: Number(lat), lng: Number(lng) }),
                 $maxDistance: Number(maxDistanceMeters)
             }
         },
