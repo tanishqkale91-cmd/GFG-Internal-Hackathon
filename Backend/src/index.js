@@ -1,19 +1,36 @@
-import app from "./app.js"
+import "dotenv/config";
+import { createServer } from "http";
+import { Server } from "socket.io";
+import app from "./app.js";
+import connectDB from "./db/connectDB.js";
+import { registerTrackingSocket } from "./sockets/tracking.socket.js";
 
-import mongoose from "mongoose"
-import { DB_NAME } from "./constants.js"
-import {configDotenv} from "dotenv"
-configDotenv()
-import connectDB from "./db/connectDB.js"
+const PORT = process.env.PORT || 8000;
 
-connectDB().then(() => {
-    app.on((error) => {
-      console.log("ERROR:",error)
+connectDB()
+    .then(() => {
+        const server = createServer(app);
+
+        const io = new Server(server, {
+            cors: {
+                origin: process.env.CORS_ORIGIN,
+                methods: ["GET", "POST"],
+                credentials: true
+            }
+        });
+
+        registerTrackingSocket(io);
+
+        server.listen(PORT, () => {
+            console.log(`Server is running on port: ${PORT}`);
+            console.log("Socket.IO vehicle tracking is ready!");
+        });
+
+        server.on("error", (error) => {
+            console.error("Server Error:", error);
+        });
     })
-
-    app.listen(process.env.PORT || 8000, () => {
-        console.log(`Server is Running on Port : ${process.env.PORT}`)
-    })
-}).catch((err) => {
-  console.log("Mongo Connection Error",err)
-})
+    .catch((error) => {
+        console.error("MongoDB Connection Error:", error);
+        process.exit(1);
+    });
