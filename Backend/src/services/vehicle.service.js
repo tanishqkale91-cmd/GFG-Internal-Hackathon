@@ -64,7 +64,7 @@ export const updateVehicle = async (id, updates = {}) => {
         fields.currentLocation = toGeoPoint(updates.currentLocation)
         fields.lastLocationUpdate = new Date()
     }
-    const vehicle = await Vehicle.findByIdAndUpdate(id, { $set: fields }, { new: true, runValidators: true })
+    const vehicle = await Vehicle.findByIdAndUpdate(id, { $set: fields }, { returnDocument: "after", runValidators: true })
     if (!vehicle) throw new ApiError(404, "Vehicle not found")
     return mapVehicle(vehicle)
 }
@@ -74,7 +74,7 @@ export const updateVehicleLocation = async (id, { lat, lng }) => {
     const vehicle = await Vehicle.findByIdAndUpdate(
         id,
         { $set: { currentLocation: toGeoPoint({ lat, lng }), lastLocationUpdate: new Date() } },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
     )
     if (!vehicle) throw new ApiError(404, "Vehicle not found")
     return mapVehicle(vehicle)
@@ -110,7 +110,7 @@ export const assignVehicle = async (emergencyId, vehicleId) => {
     const vehicle = await Vehicle.findOneAndUpdate(
         { _id: vehicleId, status: VEHICLE_STATUS.AVAILABLE, isActive: true },
         { $set: { status: VEHICLE_STATUS.ASSIGNED, currentEmergencyId: emergencyId } },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
     )
     if (!vehicle) throw new ApiError(409, "Vehicle not available")
 
@@ -118,7 +118,7 @@ export const assignVehicle = async (emergencyId, vehicleId) => {
         const updatedEmergency = await Emergency.findOneAndUpdate(
             { _id: emergencyId, status: EMERGENCY_STATUS.PENDING, assignedVehicleId: null },
             { $set: { assignedVehicleId: vehicleId, status: EMERGENCY_STATUS.ASSIGNED } },
-            { new: true, runValidators: true }
+            { returnDocument: "after", runValidators: true }
         )
         if (!updatedEmergency) throw new ApiError(409, "Emergency is no longer pending")
         return { emergency: mapEmergency(updatedEmergency), vehicle: mapVehicle(vehicle) }
@@ -126,7 +126,7 @@ export const assignVehicle = async (emergencyId, vehicleId) => {
         await Vehicle.findOneAndUpdate(
             { _id: vehicleId, currentEmergencyId: emergencyId, status: VEHICLE_STATUS.ASSIGNED },
             { $set: { status: VEHICLE_STATUS.AVAILABLE, currentEmergencyId: null } },
-            { new: true }
+            { returnDocument: "after" }
         )
         throw error
     }
@@ -136,6 +136,6 @@ export const releaseVehicleForEmergency = async (emergencyId) => {
     await Vehicle.findOneAndUpdate(
         { currentEmergencyId: emergencyId, status: VEHICLE_STATUS.ASSIGNED },
         { $set: { status: VEHICLE_STATUS.AVAILABLE, currentEmergencyId: null } },
-        { new: true }
+        { returnDocument: "after" }
     )
 }
