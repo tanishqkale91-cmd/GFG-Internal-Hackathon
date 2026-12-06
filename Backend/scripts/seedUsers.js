@@ -26,14 +26,9 @@ const seedUsers = async () => {
         }
 
         const email = entry.email.trim().toLowerCase()
-        const existingUser = await User.findOne({ email }).select("+password")
+        const existingUser = await User.findOne({ email })
         if (existingUser) {
-            existingUser.name = entry.name
-            existingUser.password = entry.password
-            existingUser.role = entry.role
-            existingUser.isActive = true
-            await existingUser.save()
-            console.log(`Updated seeded ${entry.role} user`)
+            console.log(`Skipped existing seeded ${entry.role} user`)
             continue
         }
 
