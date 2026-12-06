@@ -1,19 +1,36 @@
+import "dotenv/config"
+import { createServer } from "node:http"
+import { Server } from "socket.io"
 import app from "./app.js"
-
-import mongoose from "mongoose"
-import { DB_NAME } from "./constants.js"
-import {configDotenv} from "dotenv"
-configDotenv()
 import connectDB from "./db/connectDB.js"
+import { registerTrackingSocket } from "./sockets/tracking.socket.js"
 
-connectDB().then(() => {
-    app.on((error) => {
-      console.log("ERROR:",error)
+const startServer = async () => {
+    await connectDB()
+
+    const server = createServer(app)
+    const corsOrigins = process.env.CORS_ORIGIN?.split(",").map((origin) => origin.trim()).filter(Boolean)
+    const io = new Server(server, {
+        cors: {
+            origin: corsOrigins?.length ? corsOrigins : true,
+            credentials: true
+        }
+    })
+    registerTrackingSocket(io)
+
+    server.on("error", (error) => {
+        console.error("HTTP server error:", error)
+        process.exitCode = 1
     })
 
-    app.listen(process.env.PORT || 8000, () => {
-        console.log(`Server is Running on Port : ${process.env.PORT}`)
+    server.listen(process.env.PORT || 8000, () => {
+        const address = server.address()
+        const port = typeof address === "object" && address ? address.port : process.env.PORT || 8000
+        console.log(`Server is listening on port ${port}`)
     })
-}).catch((err) => {
-  console.log("Mongo Connection Error",err)
+}
+
+startServer().catch((error) => {
+    console.error("Server startup failed:", error)
+    process.exit(1)
 })
