@@ -6,6 +6,10 @@ import connectDB from "./db/connectDB.js"
 import { registerTrackingSocket } from "./sockets/tracking.socket.js"
 
 const startServer = async () => {
+    if (!process.env.JWT_ACCESS_SECRET) {
+        throw new Error("JWT_ACCESS_SECRET is required to start the server")
+    }
+
     await connectDB()
 
     const server = createServer(app)
