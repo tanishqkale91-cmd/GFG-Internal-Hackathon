@@ -122,11 +122,12 @@ export function rankRoutes(routes, roadblocks = [], trafficReports = []) {
     const activeTraffic = trafficReports.filter(isActive)
     const scored = routes.map((route) => routeScore(route, activeRoadblocks, activeTraffic))
     const allExcluded = scored.length > 0 && scored.every((route) => route.excluded)
-    const candidates = allExcluded ? scored : scored.filter((route) => !route.excluded)
-    candidates.sort((a, b) => (allExcluded ? a.fullClosureCount - b.fullClosureCount : 0) ||
+    const ranked = [...scored]
+    ranked.sort((a, b) => (!allExcluded && a.excluded !== b.excluded ? (a.excluded ? 1 : -1) : 0) ||
+        (allExcluded ? a.fullClosureCount - b.fullClosureCount : 0) ||
         a.adjustedDurationSeconds - b.adjustedDurationSeconds || a.distanceKm - b.distanceKm)
-    const alternatives = candidates.map(({ baseDurationSeconds, adjustedDurationSeconds, fullClosureCount, ...route }) => route)
-    const comparison = scored.map((route) => ({
+    const rankedRoutes = ranked.map(({ baseDurationSeconds, adjustedDurationSeconds, fullClosureCount, ...route }) => route)
+    const comparison = ranked.map((route) => ({
         routeId: route.routeId,
         distanceKm: route.distanceKm,
         baseDurationMinutes: route.baseDurationMinutes,
@@ -135,8 +136,8 @@ export function rankRoutes(routes, roadblocks = [], trafficReports = []) {
     }))
     return {
         totalRoutes: scored.length,
-        recommendedRoute: alternatives[0] || null,
-        alternatives: alternatives.slice(1),
+        recommendedRoute: rankedRoutes[0] || null,
+        alternatives: rankedRoutes.slice(1),
         comparison,
         recommendationReason: allExcluded
             ? "All routes have full-closure roadblocks; selected the route with the fewest closures, then the lowest adjusted duration."

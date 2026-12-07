@@ -30,7 +30,8 @@ test("point-to-segment distance is about 50m", () => {
 test("full closure excludes its route and recommends the slower clear route", () => {
     const result = rankRoutes([route(1, 0, 300), route(2, 0.01, 420)], [hazard(ROADBLOCK_SEVERITY.FULL_CLOSURE)])
     assert.equal(result.recommendedRoute.routeId, 2)
-    assert.equal(result.alternatives.length, 0)
+    assert.equal(result.alternatives.length, 1)
+    assert.equal(result.alternatives[0].excluded, true)
 })
 
 test("heavy traffic makes a slower clear route win adjusted duration", () => {
