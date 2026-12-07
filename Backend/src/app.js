@@ -7,6 +7,8 @@ import emergencyRouter from "./routes/emergency.routes.js"
 import vehicleRouter from "./routes/vehicle.routes.js"
 import roadblockRouter from "./routes/roadblock.routes.js"
 import routeRouter from "./routes/route.routes.js"
+import trafficRouter from "./routes/traffic.routes.js"
+import trackingRouter from "./routes/tracking.routes.js"
 import { errorHandler, notFound } from "./middlewares/error.middleware.js"
 
 const app = express()
@@ -28,6 +30,8 @@ app.use("/api/emergencies", emergencyRouter)
 app.use("/api/vehicles", vehicleRouter)
 app.use("/api/roadblocks", roadblockRouter)
 app.use("/api/routes", routeRouter)
+app.use("/api/traffic", trafficRouter)
+app.use("/api/tracking", trackingRouter)
 
 app.use(notFound)
 app.use(errorHandler)

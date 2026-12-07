@@ -1,88 +1,31 @@
+import jwt from "jsonwebtoken"
+import { USER_ROLES } from "../constants.js"
+import User from "../models/user.model.js"
 
-const activeVehicles = new Map();
+const cookieValue = (header, name) => {
+    const entry = header?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))
+    if (!entry) return null
+    try { return decodeURIComponent(entry.slice(name.length + 1)) } catch { return null }
+}
 
-// Register vehicle tracking events
 export const registerTrackingSocket = (io) => {
+    io.use(async (socket, next) => {
+        try {
+            const token = socket.handshake.auth?.token || cookieValue(socket.handshake.headers?.cookie, "accessToken")
+            if (!token) return next(new Error("Authentication required"))
+            const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET)
+            const user = await User.findById(decoded?._id)
+            if (!user || !user.isActive) return next(new Error("Invalid or inactive user"))
+            socket.user = user
+            return next()
+        } catch {
+            return next(new Error("Invalid or expired token"))
+        }
+    })
 
     io.on("connection", (socket) => {
-        console.log("Vehicle tracking client connected:", socket.id);
-
-        // Start tracking a vehicle
-        socket.on("startTracking", (vehicleData) => {
-            const { vehicleId, latitude, longitude } = vehicleData || {};
-
-            if (
-                !vehicleId ||
-                !Number.isFinite(latitude) ||
-                !Number.isFinite(longitude) ||
-                latitude < -90 ||
-                latitude > 90 ||
-                longitude < -180 ||
-                longitude > 180
-            ) {
-                socket.emit("trackingError", {
-                    message: "Invalid vehicle ID or coordinates"
-                });
-                return;
-            }
-
-            const vehicle = {
-                vehicleId,
-                latitude,
-                longitude,
-                updatedAt: new Date()
-            };
-
-            activeVehicles.set(vehicleId, vehicle);
-
-            socket.join(`vehicle:${vehicleId}`);
-
-            io.emit("vehicleLocationUpdate", vehicle);
-
-            console.log("Vehicle tracking started:", vehicleId);
-        });
-
-        // Update vehicle location
-        socket.on("updateLocation", (locationData) => {
-            const { vehicleId, latitude, longitude } = locationData || {};
-
-            if (
-                !vehicleId ||
-                !Number.isFinite(latitude) ||
-                !Number.isFinite(longitude) ||
-                latitude < -90 ||
-                latitude > 90 ||
-                longitude < -180 ||
-                longitude > 180
-            ) {
-                socket.emit("trackingError", {
-                    message: "Invalid location update"
-                });
-                return;
-            }
-
-            const vehicle = {
-                vehicleId,
-                latitude,
-                longitude,
-                updatedAt: new Date()
-            };
-
-            activeVehicles.set(vehicleId, vehicle);
-
-            io.emit("vehicleLocationUpdate", vehicle);
-        });
-
-        // Get all active vehicle locations
-        socket.on("getActiveVehicles", () => {
-            socket.emit(
-                "activeVehicles",
-                Array.from(activeVehicles.values())
-            );
-        });
-
-        socket.on("disconnect", () => {
-            console.log("Vehicle tracking client disconnected:", socket.id);
-        });
-    });
-};
+        const userId = String(socket.user._id)
+        socket.join(`user:${userId}`)
+        if ([USER_ROLES.DISPATCHER, USER_ROLES.ADMIN].includes(socket.user.role)) socket.join("staff")
+    })
+}

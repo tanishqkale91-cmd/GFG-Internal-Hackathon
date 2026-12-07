@@ -4,6 +4,7 @@ import { Server } from "socket.io"
 import app from "./app.js"
 import connectDB from "./db/connectDB.js"
 import { registerTrackingSocket } from "./sockets/tracking.socket.js"
+import { stopAllSimulations } from "./services/tracking.service.js"
 
 const startServer = async () => {
     if (!process.env.JWT_ACCESS_SECRET) {
@@ -20,7 +21,15 @@ const startServer = async () => {
             credentials: true
         }
     })
+    app.set("io", io)
     registerTrackingSocket(io)
+
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+        process.once(signal, () => {
+            stopAllSimulations()
+            server.close(() => process.exit(0))
+        })
+    }
 
     server.on("error", (error) => {
         console.error("HTTP server error:", error)
