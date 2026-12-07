@@ -1,299 +1,188 @@
+import axios from "axios"
+import { DATA_SOURCES, ROADBLOCK_SEVERITY, TRAFFIC_CONDITIONS } from "../constants.js"
+import ApiError from "../utils/ApiError.js"
+import { fromGeoPoint } from "../utils/geo.js"
+import Roadblock from "../models/roadblock.model.js"
+import Traffic from "../models/traffic.model.js"
 
-import axios from "axios";
-import Roadblock from "../models/roadblock.model.js";
-import Traffic from "../models/traffic.model.js";
+export const TRAFFIC_FACTORS = Object.freeze({ clear: 1.0, moderate: 1.3, heavy: 1.8 })
+export const ROADBLOCK_DELAY_SECONDS = Object.freeze({ partial: 180 })
+const DEFAULT_OSRM_TIMEOUT_MS = 15000
+const OSRM_BASE_URL = process.env.OSRM_BASE_URL || "https://router.project-osrm.org"
 
-const OSRM_BASE_URL =
-    process.env.OSRM_BASE_URL || "https://router.project-osrm.org";
-
-const ROADBLOCK_THRESHOLD_METERS = 100;
-const TRAFFIC_THRESHOLD_METERS = 200;
-
-const CONGESTION_WEIGHTS = {
-    low: 1,
-    medium: 2,
-    high: 3,
-};
-
-function validateCoordinates(coordinates, name) {
-    const { latitude, longitude } = coordinates || {};
-
-    if (
-        typeof latitude !== "number" ||
-        typeof longitude !== "number" ||
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        latitude < -90 ||
-        latitude > 90 ||
-        longitude < -180 ||
-        longitude > 180
-    ) {
-        throw new Error(`Invalid ${name} coordinates`);
+const validateLocation = (location, label) => {
+    const { lat, lng } = location || {}
+    if (typeof lat !== "number" || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+        typeof lng !== "number" || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        throw new ApiError(400, `Invalid ${label} coordinates`)
     }
 }
 
-// Calculates the shortest distance from a report to a route.
-// Checks both route vertices and the segments between them.
-function getNearestRouteDistance(route, report) {
-    const coordinates = route.geometry?.coordinates || [];
-    const { latitude, longitude } = report.location || {};
+const reportLocation = (report) => {
+    const location = report.location
+    return location?.type === "Point" ? fromGeoPoint(location) : location
+}
 
-    if (
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        coordinates.length === 0
-    ) {
-        return Infinity;
-    }
+const distanceBetween = (a, b) => {
+    const radius = 6371000
+    const toRad = (value) => value * Math.PI / 180
+    const lat1 = toRad(a.lat)
+    const lat2 = toRad(b.lat)
+    const dLat = lat2 - lat1
+    const dLng = toRad(b.lng - a.lng)
+    const value = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
+    return 2 * radius * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value))
+}
 
-    const earthRadius = 6371000;
-    const toRadians = (degrees) => degrees * Math.PI / 180;
-
-    const toLocalMeters = (point) => {
-        const [pointLongitude, pointLatitude] = point;
-
-        const meanLatitude = toRadians(
-            (latitude + pointLatitude) / 2
-        );
-
+// Minimum local-metre point-to-segment distance over the full OSRM polyline.
+export function getNearestRouteDistance(route, report) {
+    const coordinates = route.geometry?.coordinates || []
+    const point = reportLocation(report)
+    if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng) || coordinates.length === 0) return Infinity
+    const earthRadius = 6371000
+    const toRadians = (degrees) => degrees * Math.PI / 180
+    const toLocal = ([lng, lat]) => {
+        const meanLatitude = toRadians((point.lat + lat) / 2)
         return {
-            x:
-                earthRadius *
-                toRadians(pointLongitude - longitude) *
-                Math.cos(meanLatitude),
-
-            y:
-                earthRadius *
-                toRadians(pointLatitude - latitude),
-        };
-    };
-
-    const points = coordinates.map(toLocalMeters);
-
-    let minimumDistance = Infinity;
-
-    // Check distances to individual route points.
-    for (const point of points) {
-        const distance = Math.hypot(point.x, point.y);
-        minimumDistance = Math.min(minimumDistance, distance);
-    }
-
-    // Check distances to the segments between route points.
-    for (let i = 0; i < points.length - 1; i++) {
-        const start = points[i];
-        const end = points[i + 1];
-
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-
-        const segmentLengthSquared = dx * dx + dy * dy;
-
-        if (segmentLengthSquared === 0) {
-            continue;
+            x: earthRadius * toRadians(lng - point.lng) * Math.cos(meanLatitude),
+            y: earthRadius * toRadians(lat - point.lat)
         }
-
-        const projection = Math.max(
-            0,
-            Math.min(
-                1,
-                -(start.x * dx + start.y * dy) /
-                    segmentLengthSquared
-            )
-        );
-
-        const closestX = start.x + projection * dx;
-        const closestY = start.y + projection * dy;
-
-        const distance = Math.hypot(closestX, closestY);
-
-        minimumDistance = Math.min(minimumDistance, distance);
     }
+    const points = coordinates.map(toLocal)
+    let minimum = Infinity
+    for (const candidate of points) minimum = Math.min(minimum, Math.hypot(candidate.x, candidate.y))
+    for (let index = 0; index < points.length - 1; index += 1) {
+        const start = points[index]
+        const end = points[index + 1]
+        const dx = end.x - start.x
+        const dy = end.y - start.y
+        const lengthSquared = dx * dx + dy * dy
+        if (!lengthSquared) continue
+        const projection = Math.max(0, Math.min(1, -(start.x * dx + start.y * dy) / lengthSquared))
+        minimum = Math.min(minimum, Math.hypot(start.x + projection * dx, start.y + projection * dy))
+    }
+    return minimum
+}
 
-    return minimumDistance;
+const routeScore = (route, roadblocks, trafficReports) => {
+    const nearbyRoadblocks = roadblocks.map((item) => ({
+        item,
+        distanceMeters: getNearestRouteDistance(route, item)
+    })).filter(({ item, distanceMeters }) => distanceMeters <= (item.radiusMeters ?? 100))
+    const nearbyTraffic = trafficReports.map((item) => ({
+        item,
+        distanceMeters: getNearestRouteDistance(route, item)
+    })).filter(({ item, distanceMeters }) => distanceMeters <= (item.radiusMeters ?? 200))
+    const fullClosures = nearbyRoadblocks.filter(({ item }) => item.severity === ROADBLOCK_SEVERITY.FULL_CLOSURE).length
+    const roadblockDelaySeconds = nearbyRoadblocks.reduce((sum, { item }) =>
+        sum + (item.severity === ROADBLOCK_SEVERITY.PARTIAL ? ROADBLOCK_DELAY_SECONDS.partial : 0), 0)
+    const trafficFactor = nearbyTraffic.reduce((factor, { item }) =>
+        Math.max(factor, TRAFFIC_FACTORS[item.condition] || TRAFFIC_FACTORS[TRAFFIC_CONDITIONS.CLEAR]), 1)
+    const baseDurationSeconds = route.durationSeconds ?? route.duration ?? 0
+    const adjustedDurationSeconds = baseDurationSeconds * trafficFactor + roadblockDelaySeconds
+    const distanceMeters = route.distanceMeters ?? route.distance ?? 0
+    const conditionLabel = nearbyRoadblocks.length ? "roadblock" :
+        (nearbyTraffic.reduce((condition, { item }) =>
+            (TRAFFIC_FACTORS[item.condition] || 1) > (TRAFFIC_FACTORS[condition] || 1) ? item.condition : condition,
+        TRAFFIC_CONDITIONS.CLEAR))
+    return {
+        routeId: route.routeId,
+        distanceKm: Number((distanceMeters / 1000).toFixed(2)),
+        baseDurationMinutes: Number((baseDurationSeconds / 60).toFixed(2)),
+        adjustedDurationMinutes: Number((adjustedDurationSeconds / 60).toFixed(2)),
+        trafficFactor,
+        conditionLabel,
+        excluded: fullClosures > 0,
+        nearbyRoadblocks: nearbyRoadblocks.map(({ item, distanceMeters }) => ({
+            id: String(item._id ?? item.id ?? ""),
+            category: item.category,
+            severity: item.severity,
+            distanceMeters: Number(distanceMeters.toFixed(2)),
+            dataSource: item.dataSource || DATA_SOURCES.ADMIN_REPORTED
+        })),
+        nearbyTraffic: nearbyTraffic.map(({ item, distanceMeters }) => ({
+            id: String(item._id ?? item.id ?? ""),
+            condition: item.condition,
+            roadName: item.roadName,
+            distanceMeters: Number(distanceMeters.toFixed(2)),
+            dataSource: item.dataSource || DATA_SOURCES.ADMIN_REPORTED
+        })),
+        geometry: route.geometry,
+        etdSource: "Estimated (no live traffic)",
+        baseDurationSeconds,
+        adjustedDurationSeconds,
+        fullClosureCount: fullClosures
+    }
+}
+
+export function rankRoutes(routes, roadblocks = [], trafficReports = []) {
+    const now = Date.now()
+    const isActive = (record) => record.active !== false && (!record.expiresAt || new Date(record.expiresAt).getTime() > now)
+    const activeRoadblocks = roadblocks.filter(isActive)
+    const activeTraffic = trafficReports.filter(isActive)
+    const scored = routes.map((route) => routeScore(route, activeRoadblocks, activeTraffic))
+    const allExcluded = scored.length > 0 && scored.every((route) => route.excluded)
+    const candidates = allExcluded ? scored : scored.filter((route) => !route.excluded)
+    candidates.sort((a, b) => (allExcluded ? a.fullClosureCount - b.fullClosureCount : 0) ||
+        a.adjustedDurationSeconds - b.adjustedDurationSeconds || a.distanceKm - b.distanceKm)
+    const alternatives = candidates.map(({ baseDurationSeconds, adjustedDurationSeconds, fullClosureCount, ...route }) => route)
+    const comparison = scored.map((route) => ({
+        routeId: route.routeId,
+        distanceKm: route.distanceKm,
+        baseDurationMinutes: route.baseDurationMinutes,
+        adjustedDurationMinutes: route.adjustedDurationMinutes,
+        excluded: route.excluded
+    }))
+    return {
+        totalRoutes: scored.length,
+        recommendedRoute: alternatives[0] || null,
+        alternatives: alternatives.slice(1),
+        comparison,
+        recommendationReason: allExcluded
+            ? "All routes have full-closure roadblocks; selected the route with the fewest closures, then the lowest adjusted duration."
+            : "Selected the available route with the lowest adjusted duration, breaking ties by distance.",
+        warning: allExcluded,
+        warningMessage: allExcluded ? "Every route has a reported full closure; proceed with caution." : null,
+        checked: { roadblocks: activeRoadblocks.length, trafficReports: activeTraffic.length }
+    }
 }
 
 export async function calculateRoutes(origin, destination) {
-    validateCoordinates(origin, "origin");
-    validateCoordinates(destination, "destination");
-
-    const coordinates = [
-        `${origin.longitude},${origin.latitude}`,
-        `${destination.longitude},${destination.latitude}`,
-    ].join(";");
-
+    validateLocation(origin, "origin")
+    validateLocation(destination, "destination")
+    const coordinates = `${origin.lng},${origin.lat};${destination.lng},${destination.lat}`
     try {
-        const response = await axios.get(
-            `${OSRM_BASE_URL}/route/v1/driving/${coordinates}`,
-            {
-                params: {
-                    alternatives: true,
-                    steps: false,
-                    geometries: "geojson",
-                    overview: "full",
-                },
-                timeout: 15000,
-            }
-        );
-
-        const data = response.data;
-
-        if (data.code !== "Ok" || !data.routes?.length) {
-            throw new Error("No routes found between these locations");
-        }
-
+        const response = await axios.get(`${OSRM_BASE_URL}/route/v1/driving/${coordinates}`, {
+            params: { alternatives: true, steps: false, geometries: "geojson", overview: "full" },
+            timeout: DEFAULT_OSRM_TIMEOUT_MS
+        })
+        const data = response.data
+        if (data?.code === "NoRoute") throw new ApiError(404, "No route found between these locations")
+        if (data.code !== "Ok") throw new ApiError(502, "Routing provider returned an error")
+        if (!data.routes?.length) throw new ApiError(404, "No route found between these locations")
         return data.routes.map((route, index) => ({
             routeId: index + 1,
             distanceMeters: route.distance,
-            distanceKm: Number((route.distance / 1000).toFixed(2)),
             durationSeconds: route.duration,
-            durationMinutes: Number((route.duration / 60).toFixed(2)),
-            geometry: route.geometry,
-        }));
-
+            geometry: route.geometry
+        }))
     } catch (error) {
-        if (error.response) {
-            throw new Error(`OSRM API error: ${error.response.status}`);
+        if (error instanceof ApiError) throw error
+        if (error.response?.data?.code === "NoRoute") throw new ApiError(404, "No route found between these locations")
+        if (["ECONNABORTED", "ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH"].includes(error.code)) {
+            throw new ApiError(504, "Routing provider timed out or is unreachable")
         }
-
-        throw new Error(`Route calculation failed: ${error.message}`);
+        throw new ApiError(502, "Routing provider failed")
     }
-}
-
-export function recommendRoute(
-    routes,
-    roadblocks = [],
-    trafficReports = []
-) {
-    if (!Array.isArray(routes) || routes.length === 0) {
-        throw new Error("No routes available for comparison");
-    }
-
-    const checkedRoutes = routes.map((route) => {
-        const nearbyRoadblocks = roadblocks
-            .map((roadblock) => ({
-                roadblock,
-                distance: getNearestRouteDistance(route, roadblock),
-            }))
-            .filter(
-                (item) =>
-                    item.distance <= ROADBLOCK_THRESHOLD_METERS
-            )
-            .map((item) => ({
-                id: item.roadblock._id,
-                title: item.roadblock.title,
-                severity: item.roadblock.severity,
-                distanceMeters: Number(item.distance.toFixed(2)),
-            }));
-
-        const nearbyTraffic = trafficReports
-            .map((report) => ({
-                report,
-                distance: getNearestRouteDistance(route, report),
-            }))
-            .filter(
-                (item) =>
-                    item.distance <= TRAFFIC_THRESHOLD_METERS
-            )
-            .map((item) => ({
-                id: item.report._id,
-                roadName: item.report.roadName,
-                congestionLevel: item.report.congestionLevel,
-                averageSpeed: item.report.averageSpeed,
-                distanceMeters: Number(item.distance.toFixed(2)),
-            }));
-
-        const congestionScore = nearbyTraffic.reduce(
-            (score, item) =>
-                score +
-                (CONGESTION_WEIGHTS[item.congestionLevel] || 0),
-            0
-        );
-
-        return {
-            ...route,
-
-            roadblockCount: nearbyRoadblocks.length,
-            nearbyRoadblocks,
-            isRoadblockAffected: nearbyRoadblocks.length > 0,
-
-            trafficCount: nearbyTraffic.length,
-            nearbyTraffic,
-            congestionScore,
-        };
-    });
-
-    const safeRoutes = checkedRoutes.filter(
-        (route) => !route.isRoadblockAffected
-    );
-
-    let sortedRoutes;
-    let recommendationReason;
-
-    if (safeRoutes.length > 0) {
-        sortedRoutes = [...safeRoutes].sort(
-            (a, b) =>
-                a.congestionScore - b.congestionScore ||
-                a.durationSeconds - b.durationSeconds
-        );
-
-        recommendationReason =
-            "Selected a route without reported roadblocks, " +
-            "prioritizing lower reported congestion and travel time.";
-
-    } else {
-        sortedRoutes = [...checkedRoutes].sort(
-            (a, b) =>
-                a.roadblockCount - b.roadblockCount ||
-                a.congestionScore - b.congestionScore ||
-                a.durationSeconds - b.durationSeconds
-        );
-
-        recommendationReason =
-            "All available routes have reported roadblocks. " +
-            "Selected the route with fewer roadblocks, " +
-            "then lower reported congestion and travel time.";
-    }
-
-    return {
-        recommendedRoute: sortedRoutes[0],
-        alternatives: sortedRoutes.slice(1),
-
-        comparison: checkedRoutes.map((route) => ({
-            routeId: route.routeId,
-            distanceKm: route.distanceKm,
-            durationMinutes: route.durationMinutes,
-            roadblockCount: route.roadblockCount,
-            isRoadblockAffected: route.isRoadblockAffected,
-            trafficCount: route.trafficCount,
-            congestionScore: route.congestionScore,
-        })),
-
-        recommendationReason,
-
-        roadblockThresholdMeters: ROADBLOCK_THRESHOLD_METERS,
-        trafficThresholdMeters: TRAFFIC_THRESHOLD_METERS,
-
-        activeRoadblocksChecked: roadblocks.length,
-        activeTrafficReportsChecked: trafficReports.length,
-    };
 }
 
 export async function getBestRoute(origin, destination) {
-    const routes = await calculateRoutes(origin, destination);
-
+    const routes = await calculateRoutes(origin, destination)
+    const now = new Date()
+    const activeFilter = { active: true, $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }
     const [roadblocks, trafficReports] = await Promise.all([
-        Roadblock.find({ status: "active" }),
-        Traffic.find({ status: "active" }),
-    ]);
-
-    const recommendation = recommendRoute(
-        routes,
-        roadblocks,
-        trafficReports
-    );
-
-    return {
-        totalRoutes: routes.length,
-        ...recommendation,
-    };
+        Roadblock.find(activeFilter).lean(),
+        Traffic.find(activeFilter).lean()
+    ])
+    return rankRoutes(routes, roadblocks, trafficReports)
 }
