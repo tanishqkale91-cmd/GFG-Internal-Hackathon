@@ -1,5 +1,9 @@
-import { Router } from "express"
+import { Router } from "express";
+import { calculateRoute } from "../controllers/route.controller.js";
 
-const router = Router()
+const router = Router();
 
-export default router
+// Calculate the best route between two locations
+router.post("/calculate", calculateRoute);
+
+export default router;

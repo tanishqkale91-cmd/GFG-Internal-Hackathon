@@ -1,5 +1,14 @@
-import { Router } from "express"
+import { Router } from "express";
 
-const router = Router()
+import {
+    reportRoadblock,
+    getActiveRoadblocks
+} from "../controllers/roadblock.controller.js";
 
-export default router
+const router = Router();
+
+router.post("/report", reportRoadblock);
+
+router.get("/active", getActiveRoadblocks);
+
+export default router;
