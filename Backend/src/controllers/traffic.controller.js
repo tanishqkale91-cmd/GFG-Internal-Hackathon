@@ -1,122 +1,49 @@
-import Traffic from "../models/traffic.model.js";
+import mongoose from "mongoose"
+import { DATA_SOURCES, TRAFFIC_CONDITIONS } from "../constants.js"
+import Traffic from "../models/traffic.model.js"
+import ApiError from "../utils/ApiError.js"
+import ApiResponse from "../utils/ApiResponse.js"
+import asyncHandler from "../utils/asyncHandler.js"
+import { fromGeoPoint, toGeoPoint } from "../utils/geo.js"
 
-export const reportTraffic = async (req, res) => {
-    try {
-        const {
-            roadName,
-            location,
-            congestionLevel,
-            averageSpeed
-        } = req.body;
+const legacyCondition = Object.freeze({ low: TRAFFIC_CONDITIONS.CLEAR, medium: TRAFFIC_CONDITIONS.MODERATE, high: TRAFFIC_CONDITIONS.HEAVY })
+const normalizeCondition = (condition) => legacyCondition[condition] || condition
+const presentTraffic = (record) => {
+    const value = record.toObject ? record.toObject() : record
+    return { ...value, location: fromGeoPoint(value.location) }
+}
+const emitUpdate = (req, record) => req.app.get("io")?.emit("traffic:updated", record)
 
-        if (
-            !roadName ||
-            !location ||
-            typeof location.latitude !== "number" ||
-            typeof location.longitude !== "number" ||
-            !Number.isFinite(location.latitude) ||
-            !Number.isFinite(location.longitude) ||
-            location.latitude < -90 ||
-            location.latitude > 90 ||
-            location.longitude < -180 ||
-            location.longitude > 180
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Valid road name and coordinates are required"
-            });
-        }
+export const createTrafficReport = asyncHandler(async (req, res) => {
+    const { roadName, averageSpeed, location, radiusMeters, expiresAt, dataSource } = req.body
+    const condition = req.body.condition ?? req.body.congestionLevel
+    const normalizedCondition = normalizeCondition(condition)
+    const traffic = await Traffic.create({
+        condition: normalizedCondition,
+        roadName,
+        averageSpeed,
+        location: toGeoPoint(location),
+        radiusMeters,
+        expiresAt: expiresAt || null,
+        reportedBy: req.user._id,
+        dataSource: dataSource === DATA_SOURCES.SIMULATED ? DATA_SOURCES.SIMULATED : DATA_SOURCES.ADMIN_REPORTED
+    })
+    const result = presentTraffic(traffic)
+    emitUpdate(req, result)
+    return res.status(201).json(new ApiResponse(201, result, "Traffic report created"))
+})
 
-        const traffic = await Traffic.create({
-            roadName,
-            location,
-            congestionLevel,
-            averageSpeed
-        });
+export const listActiveTraffic = asyncHandler(async (req, res) => {
+    const now = new Date()
+    const records = await Traffic.find({ active: true, $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }).sort({ createdAt: -1 })
+    return res.status(200).json(new ApiResponse(200, records.map(presentTraffic)))
+})
 
-        return res.status(201).json({
-            success: true,
-            message: "Traffic condition reported successfully",
-            data: traffic
-        });
-
-    } catch (error) {
-        return res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-};
-
-export const getActiveTraffic = async (req, res) => {
-    try {
-        const traffic = await Traffic.find({
-            status: "active"
-        }).sort({ reportedAt: -1 });
-
-        return res.status(200).json({
-            success: true,
-            count: traffic.length,
-            data: traffic
-        });
-
-    } catch (error) {
-        return res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-};
-
-export const updateTraffic = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { congestionLevel, averageSpeed, status } = req.body;
-
-        const updates = {};
-
-        if (congestionLevel !== undefined) {
-            updates.congestionLevel = congestionLevel;
-        }
-
-        if (averageSpeed !== undefined) {
-            updates.averageSpeed = averageSpeed;
-        }
-
-        if (status !== undefined) {
-            updates.status = status;
-        }
-
-        if (Object.keys(updates).length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "At least one field is required to update"
-            });
-        }
-
-        const traffic = await Traffic.findByIdAndUpdate(
-            id,
-            { $set: updates },
-            { new: true, runValidators: true }
-        );
-
-        if (!traffic) {
-            return res.status(404).json({
-                success: false,
-                message: "Traffic record not found"
-            });
-        }
-
-        return res.status(200).json({
-            success: true,
-            message: "Traffic condition updated successfully",
-            data: traffic
-        });
-
-    } catch (error) {
-        return res.status(400).json({
-            success: false,
-            message: error.message
-        });
-    }
-};
+export const resolveTrafficReport = asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(400, "Invalid traffic report ID")
+    const traffic = await Traffic.findByIdAndUpdate(req.params.id, { $set: { active: false } }, { returnDocument: "after", runValidators: true })
+    if (!traffic) throw new ApiError(404, "Traffic report not found")
+    const result = presentTraffic(traffic)
+    emitUpdate(req, result)
+    return res.status(200).json(new ApiResponse(200, result, "Traffic report resolved"))
+})
