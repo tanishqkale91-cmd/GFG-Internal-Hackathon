@@ -5,6 +5,9 @@ import Vehicle from "../models/vehicle.model.js"
 import ApiError from "../utils/ApiError.js"
 import { fromGeoPoint, toGeoPoint } from "../utils/geo.js"
 import { assertValidTransition } from "../utils/emergencyTransitions.js"
+import User from "../models/user.model.js"
+import { USER_ROLES } from "../constants.js"
+
 
 const mapVehicle = (vehicle) => {
     const value = vehicle.toObject ? vehicle.toObject() : vehicle
@@ -96,38 +99,80 @@ export const findNearestAvailable = async ({ lat, lng, type, limit = 5, maxDista
     return vehicles.map(mapVehicle)
 }
 
+
 export const assignVehicle = async (emergencyId, vehicleId) => {
     ensureValidId(emergencyId, "emergency")
     ensureValidId(vehicleId, "vehicle")
 
     const emergency = await Emergency.findById(emergencyId)
+
     if (!emergency) throw new ApiError(404, "Emergency not found")
+
     if (emergency.status !== EMERGENCY_STATUS.PENDING || emergency.assignedVehicleId) {
         throw new ApiError(409, "Emergency is not pending or already has a vehicle")
     }
+
     assertValidTransition(EMERGENCY_STATUS.PENDING, EMERGENCY_STATUS.ASSIGNED)
 
     const vehicle = await Vehicle.findOneAndUpdate(
-        { _id: vehicleId, status: VEHICLE_STATUS.AVAILABLE, isActive: true },
-        { $set: { status: VEHICLE_STATUS.ASSIGNED, currentEmergencyId: emergencyId } },
+        {
+            _id: vehicleId,
+            status: VEHICLE_STATUS.AVAILABLE,
+            isActive: true
+        },
+        {
+            $set: {
+                status: VEHICLE_STATUS.ASSIGNED,
+                currentEmergencyId: emergencyId
+            }
+        },
         { returnDocument: "after", runValidators: true }
     )
+
     if (!vehicle) throw new ApiError(409, "Vehicle not available")
 
     try {
         const updatedEmergency = await Emergency.findOneAndUpdate(
-            { _id: emergencyId, status: EMERGENCY_STATUS.PENDING, assignedVehicleId: null },
-            { $set: { assignedVehicleId: vehicleId, status: EMERGENCY_STATUS.ASSIGNED } },
+            {
+                _id: emergencyId,
+                status: EMERGENCY_STATUS.PENDING,
+                $or: [
+                    { assignedVehicleId: null },
+                    { assignedVehicleId: { $exists: false } }
+                ]
+            },
+            {
+                $set: {
+                    assignedVehicleId: vehicleId,
+                    status: EMERGENCY_STATUS.ASSIGNED
+                }
+            },
             { returnDocument: "after", runValidators: true }
         )
-        if (!updatedEmergency) throw new ApiError(409, "Emergency is no longer pending")
-        return { emergency: mapEmergency(updatedEmergency), vehicle: mapVehicle(vehicle) }
+
+        if (!updatedEmergency) {
+            throw new ApiError(409, "Emergency is no longer pending")
+        }
+
+        return {
+            emergency: mapEmergency(updatedEmergency),
+            vehicle: mapVehicle(vehicle)
+        }
     } catch (error) {
         await Vehicle.findOneAndUpdate(
-            { _id: vehicleId, currentEmergencyId: emergencyId, status: VEHICLE_STATUS.ASSIGNED },
-            { $set: { status: VEHICLE_STATUS.AVAILABLE, currentEmergencyId: null } },
-            { returnDocument: "after" }
+            {
+                _id: vehicleId,
+                currentEmergencyId: emergencyId,
+                status: VEHICLE_STATUS.ASSIGNED
+            },
+            {
+                $set: {
+                    status: VEHICLE_STATUS.AVAILABLE,
+                    currentEmergencyId: null
+                }
+            }
         )
+
         throw error
     }
 }
@@ -138,4 +183,31 @@ export const releaseVehicleForEmergency = async (emergencyId) => {
         { $set: { status: VEHICLE_STATUS.AVAILABLE, currentEmergencyId: null } },
         { returnDocument: "after" }
     )
+}
+
+export const linkVehicleOperator = async (vehicleId, operatorId) => {
+    ensureValidId(vehicleId, "vehicle")
+    ensureValidId(operatorId, "operator")
+
+    const [vehicle, operator, existingLink] = await Promise.all([
+        Vehicle.findById(vehicleId),
+        User.findById(operatorId),
+        Vehicle.findOne({ operatorId })
+    ])
+ 
+    if (!vehicle) throw new ApiError(404, "Vehicle not found")
+    if (!operator || operator.role !== USER_ROLES.OPERATOR || !operator.isActive) {
+        throw new ApiError(400, "An active vehicle operator account is required")
+    }
+    if (vehicle.status === VEHICLE_STATUS.ASSIGNED) {
+        throw new ApiError(409, "Cannot change operator while vehicle is assigned")
+    }
+    if (existingLink && String(existingLink._id) !== String(vehicleId)) {
+        throw new ApiError(409, "Operator is already linked to another vehicle")
+    }
+
+    vehicle.operatorId = operatorId
+    await vehicle.save()
+
+    return mapVehicle(vehicle)
 }

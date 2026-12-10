@@ -8,9 +8,17 @@ import {
 import ApiResponse from "../utils/ApiResponse.js"
 import asyncHandler from "../utils/asyncHandler.js"
 
+
 export const createEmergencyRequest = asyncHandler(async (req, res) => {
-    const emergency = await createEmergency({ ...req.body, requestedBy: req.user._id })
-    return res.status(201).json(new ApiResponse(201, { emergency }, "Emergency created successfully"))
+    const emergency = await createEmergency({
+        ...req.body,
+        requestedBy: req.user._id,
+        io: req.app.get("io")
+    })
+
+    return res.status(201).json(
+        new ApiResponse(201, { emergency }, "Emergency created successfully")
+    )
 })
 
 export const getEmergencies = asyncHandler(async (req, res) => {

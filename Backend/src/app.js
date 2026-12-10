@@ -10,6 +10,7 @@ import routeRouter from "./routes/route.routes.js"
 import trafficRouter from "./routes/traffic.routes.js"
 import trackingRouter from "./routes/tracking.routes.js"
 import { errorHandler, notFound } from "./middlewares/error.middleware.js"
+import operatorRouter from "./routes/operator.routes.js"
 
 const app = express()
 const corsOrigins = process.env.CORS_ORIGIN?.split(",").map((origin) => origin.trim()).filter(Boolean)
@@ -28,6 +29,7 @@ app.get("/api/health", (req, res) => res.status(200).json(new ApiResponse(200, {
 app.use("/api/auth", authRouter)
 app.use("/api/emergencies", emergencyRouter)
 app.use("/api/vehicles", vehicleRouter)
+app.use("/api/operators", operatorRouter)
 app.use("/api/roadblocks", roadblockRouter)
 app.use("/api/routes", routeRouter)
 app.use("/api/traffic", trafficRouter)

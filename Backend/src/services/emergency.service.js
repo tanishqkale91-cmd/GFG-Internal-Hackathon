@@ -26,7 +26,7 @@ const isRequestIdCollision = (error) => error?.code === 11000 && (
     error.keyPattern?.requestId === 1 || Object.hasOwn(error.keyValue || {}, "requestId")
 )
 
-export const createEmergency = async ({ emergencyType, priority, pickupLocation, destination, description, requestedBy }) => {
+export const createEmergency = async ({ emergencyType, priority, pickupLocation, destination, description, requestedBy, io }) => {
     const emergencyData = {
         emergencyType,
         priority,
@@ -45,6 +45,14 @@ export const createEmergency = async ({ emergencyType, priority, pickupLocation,
     for (let attempt = 0; attempt < REQUEST_ID_RETRIES; attempt += 1) {
         try {
             const emergency = await new Emergency(emergencyData).save()
+
+            try {
+                const { startAutomaticDispatch } = await import("./dispatch.service.js")
+                await startAutomaticDispatch(emergency._id, io)
+            } catch (error) {
+                console.error("Automatic dispatch failed:", error)
+            }
+
             return mapEmergency(emergency)
         } catch (error) {
             if (!isRequestIdCollision(error)) throw error

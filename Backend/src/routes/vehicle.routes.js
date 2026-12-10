@@ -1,7 +1,7 @@
 import { Router } from "express"
 import { body, param, query } from "express-validator"
 import { DATA_SOURCES, VEHICLE_STATUS, VEHICLE_TYPES, USER_ROLES } from "../constants.js"
-import { assignVehicle, createVehicle, getNearestVehicles, listVehicles, updateVehicle } from "../controllers/vehicle.controller.js"
+import { assignVehicle, createVehicle, getNearestVehicles, linkOperator, listVehicles, updateVehicle } from "../controllers/vehicle.controller.js"
 import { authorizeRoles, verifyJWT } from "../middlewares/auth.middleware.js"
 import validate from "../middlewares/validate.middleware.js"
 
@@ -12,7 +12,6 @@ const locationValidation = (prefix = "currentLocation") => [
     body(`${prefix}.lng`).isFloat({ min: -180, max: 180 }).withMessage("Longitude must be between -180 and 180").toFloat()
 ]
 
-// Keep this before any /:id route so "nearest" is never interpreted as an ID.
 router.get("/nearest", verifyJWT, authorizeRoles(USER_ROLES.DISPATCHER, USER_ROLES.ADMIN), [
     query("lat").isFloat({ min: -90, max: 90 }).withMessage("Latitude must be between -90 and 90").toFloat(),
     query("lng").isFloat({ min: -180, max: 180 }).withMessage("Longitude must be between -180 and 180").toFloat(),
@@ -39,6 +38,11 @@ router.post("/assign", verifyJWT, authorizeRoles(USER_ROLES.DISPATCHER, USER_ROL
     body("emergencyId").isMongoId().withMessage("Invalid emergency ID"),
     body("vehicleId").isMongoId().withMessage("Invalid vehicle ID")
 ], validate, assignVehicle)
+
+router.patch("/:id/operator", verifyJWT, authorizeRoles(USER_ROLES.ADMIN), [
+    param("id").isMongoId().withMessage("Invalid vehicle ID"),
+    body("operatorId").isMongoId().withMessage("Invalid operator ID")
+], validate, linkOperator)
 
 router.patch("/:id", verifyJWT, authorizeRoles(USER_ROLES.ADMIN), [
     param("id").isMongoId().withMessage("Invalid vehicle ID"),

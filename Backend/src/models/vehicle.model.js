@@ -16,6 +16,11 @@ const geoPointSchema = new mongoose.Schema({
 const vehicleSchema = new mongoose.Schema({
     callSign: { type: String, required: true, unique: true, trim: true },
     type: { type: String, enum: Object.values(VEHICLE_TYPES), required: true },
+    operatorId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null
+    },
     status: { type: String, enum: Object.values(VEHICLE_STATUS), default: VEHICLE_STATUS.AVAILABLE },
     currentLocation: { type: geoPointSchema, required: true },
     lastLocationUpdate: { type: Date, default: Date.now },
@@ -25,6 +30,7 @@ const vehicleSchema = new mongoose.Schema({
 }, { timestamps: true })
 
 vehicleSchema.index({ currentLocation: "2dsphere" })
+vehicleSchema.index({ operatorId: 1 })
 
 const Vehicle = mongoose.models.Vehicle || mongoose.model("Vehicle", vehicleSchema)
 
