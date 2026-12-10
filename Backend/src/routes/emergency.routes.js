@@ -5,7 +5,8 @@ import {
     changeEmergencyStatus,
     createEmergencyRequest,
     getEmergency,
-    getEmergencies
+    getEmergencies,
+    getEmergencyStatistics
 } from "../controllers/emergency.controller.js"
 import { authorizeRoles, verifyJWT } from "../middlewares/auth.middleware.js"
 import validate from "../middlewares/validate.middleware.js"
@@ -30,12 +31,15 @@ router.post("/", verifyJWT, [
     body("description").optional().isString().withMessage("Description must be a string")
 ], validate, createEmergencyRequest)
 
+router.get("/stats", verifyJWT, authorizeRoles(USER_ROLES.DISPATCHER, USER_ROLES.ADMIN), getEmergencyStatistics)
+
 router.get("/", verifyJWT, [
     query("status").optional().isIn(Object.values(EMERGENCY_STATUS)).withMessage("Invalid emergency status"),
     query("type").optional().isIn(Object.values(EMERGENCY_TYPES)).withMessage("Invalid emergency type"),
     query("priority").optional().isIn(Object.values(PRIORITY_LEVELS)).withMessage("Invalid priority"),
-    query("page").optional().isInt({ min: 1 }).withMessage("Page must be a positive integer").toInt(),
-    query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("Limit must be between 1 and 100").toInt()
+    query("page").optional().isInt({ min: 1 }).withMessage("Page must be a positive integer"),
+    query("limit").optional().isInt({ min: 1, max: 100 }).withMessage("Limit must be between 1 and 100"),
+    query("sort").optional().isIn(["newest", "priority"]).withMessage("Invalid sort order")
 ], validate, getEmergencies)
 
 router.get("/:id", verifyJWT, [
