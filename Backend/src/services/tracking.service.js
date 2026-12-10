@@ -6,6 +6,7 @@ import ApiError from "../utils/ApiError.js"
 import { fromGeoPoint } from "../utils/geo.js"
 import { getBestRoute } from "./routing.service.js"
 import { updateVehicleLocation } from "./vehicle.service.js"
+import { emitToStaffAndUser } from "../utils/realtime.js"
 
 const simulations = new Map()
 const tickMs = Math.max(100, Number(process.env.SIM_TICK_MS) || 2000)
@@ -75,7 +76,18 @@ const tickSimulation = async (emergencyId, record) => {
         }
         record.io.to("staff").emit("vehicle:location", event)
         record.io.to(`user:${record.requestedBy}`).emit("vehicle:location", event)
-        if (record.remainingPath.length <= 1) stopRecord(emergencyId)
+        if (record.remainingPath.length <= 1) {
+            const arrived = { vehicleId: record.vehicleId, emergencyId, timestamp: new Date().toISOString(), dataSource: DATA_SOURCES.SIMULATED }
+            emitToStaffAndUser(record.io, "vehicle:arrived", arrived, record.requestedBy)
+            stopRecord(emergencyId)
+            if (process.env.SIM_AUTO_COMPLETE === "true") {
+                try {
+                    const { updateEmergencyStatus } = await import("./emergency.service.js")
+                    const completed = await updateEmergencyStatus(emergencyId, EMERGENCY_STATUS.COMPLETED)
+                    emitToStaffAndUser(record.io, "emergency:statusChanged", { emergency: completed }, record.requestedBy)
+                } catch (error) { console.error("Automatic emergency completion failed:", error.message) }
+            }
+        }
     } catch (error) {
         console.error("Tracking simulation tick failed:", error.message)
         stopRecord(emergencyId)
