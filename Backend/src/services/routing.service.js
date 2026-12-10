@@ -4,11 +4,14 @@ import ApiError from "../utils/ApiError.js"
 import { fromGeoPoint } from "../utils/geo.js"
 import Roadblock from "../models/roadblock.model.js"
 import Traffic from "../models/traffic.model.js"
+import { createTtlCache } from "../utils/ttlCache.js"
 
 export const TRAFFIC_FACTORS = Object.freeze({ clear: 1.0, moderate: 1.3, heavy: 1.8 })
 export const ROADBLOCK_DELAY_SECONDS = Object.freeze({ partial: 180 })
 const DEFAULT_OSRM_TIMEOUT_MS = 15000
 const OSRM_BASE_URL = process.env.OSRM_BASE_URL || "https://router.project-osrm.org"
+const routeCache = createTtlCache({ ttlMs: Math.max(0, Number(process.env.ROUTE_CACHE_TTL_SECONDS ?? 300)) * 1000, maxSize: 200 })
+export const routeCacheKey = (origin, destination) => `${Number(origin.lat).toFixed(5)},${Number(origin.lng).toFixed(5)}:${Number(destination.lat).toFixed(5)},${Number(destination.lng).toFixed(5)}`
 
 const validateLocation = (location, label) => {
     const { lat, lng } = location || {}
@@ -151,28 +154,29 @@ export function rankRoutes(routes, roadblocks = [], trafficReports = []) {
 export async function calculateRoutes(origin, destination) {
     validateLocation(origin, "origin")
     validateLocation(destination, "destination")
+    const key = routeCacheKey(origin, destination)
+    const cached = routeCache.get(key)
+    if (cached) return cached
     const coordinates = `${origin.lng},${origin.lat};${destination.lng},${destination.lat}`
+    const alternatives = Math.max(1, Number(process.env.OSRM_ALTERNATIVES) || 3)
+    const request = (alt) => axios.get(`${OSRM_BASE_URL}/route/v1/driving/${coordinates}`, {
+        params: { alternatives: alt, steps: false, geometries: "geojson", overview: "full" }, timeout: DEFAULT_OSRM_TIMEOUT_MS
+    })
     try {
-        const response = await axios.get(`${OSRM_BASE_URL}/route/v1/driving/${coordinates}`, {
-            params: { alternatives: true, steps: false, geometries: "geojson", overview: "full" },
-            timeout: DEFAULT_OSRM_TIMEOUT_MS
-        })
+        let response
+        try { response = await request(alternatives) } catch (error) {
+            if (error.response?.status === 400 && error.response?.data?.code === "InvalidQuery") response = await request(true)
+            else throw error
+        }
         const data = response.data
         if (data?.code === "NoRoute") throw new ApiError(404, "No route found between these locations")
         if (data.code !== "Ok") throw new ApiError(502, "Routing provider returned an error")
         if (!data.routes?.length) throw new ApiError(404, "No route found between these locations")
-        return data.routes.map((route, index) => ({
-            routeId: index + 1,
-            distanceMeters: route.distance,
-            durationSeconds: route.duration,
-            geometry: route.geometry
-        }))
+        return routeCache.set(key, data.routes.map((route, index) => ({ routeId: index + 1, distanceMeters: route.distance, durationSeconds: route.duration, geometry: route.geometry })))
     } catch (error) {
         if (error instanceof ApiError) throw error
         if (error.response?.data?.code === "NoRoute") throw new ApiError(404, "No route found between these locations")
-        if (["ECONNABORTED", "ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH"].includes(error.code)) {
-            throw new ApiError(504, "Routing provider timed out or is unreachable")
-        }
+        if (["ECONNABORTED", "ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH"].includes(error.code)) throw new ApiError(504, "Routing provider timed out or is unreachable")
         throw new ApiError(502, "Routing provider failed")
     }
 }

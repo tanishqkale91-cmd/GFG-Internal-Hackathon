@@ -10,7 +10,12 @@
     "seed:users": "node scripts/seedUsers.js",
     "seed:vehicles": "node scripts/seedVehicles.js",
     "smoke": "node scripts/smoke.mjs",
-    "test:routing": "node scripts/routing-selftest.mjs"
+    "test:routing": "node scripts/routing-selftest.mjs",
+    "seed:demo": "node scripts/seedDemo.js",
+    "reset:demo": "node scripts/resetDemo.js",
+    "demo:flood": "node scripts/demoIncident.js flood",
+    "demo:clear": "node scripts/demoIncident.js clear",
+    "test:features": "node scripts/features-selftest.mjs"
   },
   "dependencies": {
     "axios": "^1.22.0",

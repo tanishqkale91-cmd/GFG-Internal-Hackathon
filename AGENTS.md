@@ -22,8 +22,8 @@ routing.service, route.controller, route.routes, roadblock.*, tracking.service, 
 - Test with curl commands or scripts/smoke.mjs (Node fetch).
 
 ## Git
-Branch from develop, one slice per branch, PR into develop. Never push to main/develop.
-
+## Git
+Work directly on develop. Make small commits with clear messages, run `npm run smoke` and the self-tests before pushing, and push develop only when they pass. main is the stable demo branch: it only receives fast-forward merges from develop. Never force-push, reset or rebase shared history.
 ## How tasks are given
 Each task is a file in prompts/ (for example prompts/01a-foundation.prompt.md). Do exactly what that file says, nothing more. Do not ask questions: if something is ambiguous, pick the most conservative option, continue, and record it in the report under "Deviations and assumptions".
 
