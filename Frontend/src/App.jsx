@@ -38,8 +38,8 @@ function AppRoutes() {
   const navigate = useNavigate(), location = useLocation()
   const signOut = useCallback(() => { const wasSignedIn = Boolean(user); clearSession(); disconnect(); setUser(null); if (wasSignedIn) toast.error("Your session expired. Please sign in again."); if (location.pathname !== "/login") navigate("/login", { replace: true }) }, [location.pathname, navigate, user])
   useEffect(() => { setUnauthorizedHandler(signOut); return () => setUnauthorizedHandler(null) }, [signOut])
-  useEffect(() => { let live = true; if (!localStorage.getItem("accessToken")) { setLoading(false); return } currentUser().then((data) => { if (live) setUser(data.user) }).catch(() => { clearSession() }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
-  useEffect(() => { if (!user) { disconnect(); return } const token = localStorage.getItem("accessToken"); connect(token); const onReconnect = () => window.dispatchEvent(new Event("app:socket-reconnect")); socket.on("connect", onReconnect); return () => { socket.off("connect", onReconnect); disconnect() } }, [user])
+  useEffect(() => { let live = true; if (!sessionStorage.getItem("accessToken")) { setLoading(false); return } currentUser().then((data) => { if (live) setUser(data.user) }).catch(() => { clearSession() }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
+  useEffect(() => { if (!user) { disconnect(); return } const token = sessionStorage.getItem("accessToken"); connect(token); const onReconnect = () => window.dispatchEvent(new Event("app:socket-reconnect")); socket.on("connect", onReconnect); return () => { socket.off("connect", onReconnect); disconnect() } }, [user])
   const handleLogin = (nextUser) => { setUser(nextUser); navigate("/", { replace: true }) }
   const handleLogout = async () => { try { await logout() } catch (error) { toast.error(error.message) } finally { disconnect(); setUser(null); navigate("/login", { replace: true }) } }
   const allRoles = Object.values(ROLES), staffRoles = [ROLES.DISPATCHER, ROLES.ADMIN], adminRoles = [ROLES.ADMIN]
