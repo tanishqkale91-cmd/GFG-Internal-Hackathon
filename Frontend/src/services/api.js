@@ -12,7 +12,9 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use((response) => { const data = response.data?.data; if (data && typeof data === "object" && response.data?.message) Object.defineProperty(data, "responseMessage", { value: response.data.message, configurable: true }); return data }, (error) => {
   const status = error.response?.status
   const body = error.response?.data
-  if (status === 401) unauthorizedHandler()
+  const requestUrl = String(error.config?.url || "").split(/[?#]/, 1)[0]
+  const isAuthenticationForm = /^\/auth\/(?:login|register)(?:\/|$)/.test(requestUrl)
+  if (status === 401 && !isAuthenticationForm) unauthorizedHandler()
   const messages = Array.isArray(body?.errors) ? body.errors.map((item) => item.msg || item.message || item.path || item.field).filter(Boolean) : []
   const message = [body?.message || error.message || "Request failed", ...messages].join(" · ")
   return Promise.reject(Object.assign(new Error(message), { status, errors: body?.errors || [] }))

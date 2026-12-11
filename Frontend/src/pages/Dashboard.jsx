@@ -1,3 +1,4 @@
+/* oxlint-disable react/set-state-in-effect -- Initial data loading synchronizes the loading indicator from an effect. */
 import { useCallback, useEffect, useState } from "react"
 import { Activity, Siren, Truck, AlertTriangle } from "lucide-react"
 import { emergencyStats, listEmergencies } from "../services/emergencies"

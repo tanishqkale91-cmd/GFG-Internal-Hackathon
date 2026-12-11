@@ -1,3 +1,4 @@
+/* oxlint-disable react/set-state-in-effect -- Initial data loading synchronizes the loading indicator from an effect. */
 import { useCallback, useEffect, useState } from "react"
 import OperationsMap from "./OperationsMap"
 import { listVehicles } from "../services/vehicles"

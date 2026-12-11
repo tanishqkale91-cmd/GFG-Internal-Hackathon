@@ -1,3 +1,4 @@
+/* oxlint-disable react/set-state-in-effect -- Session bootstrap synchronizes the loading indicator from an effect. */
 import { useCallback, useEffect, useState } from "react"
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { Toaster, toast } from "react-hot-toast"
@@ -35,7 +36,7 @@ function Shell({ user, onLogout, children }) {
 function AppRoutes() {
   const [user, setUser] = useState(null), [loading, setLoading] = useState(true)
   const navigate = useNavigate(), location = useLocation()
-  const signOut = useCallback(() => { clearSession(); disconnect(); setUser(null); toast.error("Your session expired. Please sign in again."); if (location.pathname !== "/login") navigate("/login", { replace: true }) }, [location.pathname, navigate])
+  const signOut = useCallback(() => { const wasSignedIn = Boolean(user); clearSession(); disconnect(); setUser(null); if (wasSignedIn) toast.error("Your session expired. Please sign in again."); if (location.pathname !== "/login") navigate("/login", { replace: true }) }, [location.pathname, navigate, user])
   useEffect(() => { setUnauthorizedHandler(signOut); return () => setUnauthorizedHandler(null) }, [signOut])
   useEffect(() => { let live = true; if (!localStorage.getItem("accessToken")) { setLoading(false); return } currentUser().then((data) => { if (live) setUser(data.user) }).catch(() => { clearSession() }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [])
   useEffect(() => { if (!user) { disconnect(); return } const token = localStorage.getItem("accessToken"); connect(token); const onReconnect = () => window.dispatchEvent(new Event("app:socket-reconnect")); socket.on("connect", onReconnect); return () => { socket.off("connect", onReconnect); disconnect() } }, [user])
