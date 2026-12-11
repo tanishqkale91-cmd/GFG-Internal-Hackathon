@@ -1,92 +1,22 @@
-const API_BASE_URL = "/api";
+import axios from "axios"
 
-async function apiRequest(endpoint, options = {}) {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        credentials: "include",
-        ...options,
-        headers: {
-            "Content-Type": "application/json",
-            ...options.headers,
-        },
-    });
-
-    const text = await response.text();
-
-    let result = {};
-
-    if (text) {
-        try {
-            result = JSON.parse(text);
-        } catch {
-            throw new Error("Invalid response from server. Please try again.");
-        }
-    }
-
-    if (!response.ok) {
-        throw new Error(result.message || "Something went wrong");
-    }
-
-    return result.data;
-}
-
-export async function loginUser(email, password) {
-    return apiRequest("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-    });
-}
-
-export async function registerUser(name, email, password) {
-    return apiRequest("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({ name, email, password }),
-    });
-}
-
-export async function logoutUser() {
-    return apiRequest("/auth/logout", {
-        method: "POST",
-    });
-}
-
-export async function getCurrentUser() {
-    return apiRequest("/auth/me", {
-        method: "GET",
-    });
-}
-
-export async function calculateRoutes(origin, destination) {
-    return apiRequest("/routes/alternatives", {
-        method: "POST",
-        body: JSON.stringify({
-            origin,
-            destination,
-        }),
-    });
-}
-
-export async function respondToDispatch(requestId, action) {
-    return apiRequest(`/operators/dispatch/${requestId}/respond`, {
-        method: "POST",
-        body: JSON.stringify({ action }),
-    });
-}
-
-export async function createEmergency(emergencyData) {
-    return apiRequest("/emergencies", {
-        method: "POST",
-        body: JSON.stringify(emergencyData),
-    });
-}
-
-export async function getEmergencies() {
-    return apiRequest("/emergencies?limit=100", {
-        method: "GET",
-    });
-}
-
-export async function getVehicles() {
-    return apiRequest("/vehicles", {
-        method: "GET",
-    });
-}
+export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000/api"
+export const api = axios.create({ baseURL: API_BASE_URL.replace(/\/$/, ""), withCredentials: true })
+let unauthorizedHandler = () => {}
+export const setUnauthorizedHandler = (handler) => { unauthorizedHandler = handler || (() => {}) }
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("accessToken")
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+api.interceptors.response.use((response) => { const data = response.data?.data; if (data && typeof data === "object" && response.data?.message) Object.defineProperty(data, "responseMessage", { value: response.data.message, configurable: true }); return data }, (error) => {
+  const status = error.response?.status
+  const body = error.response?.data
+  if (status === 401) unauthorizedHandler()
+  const messages = Array.isArray(body?.errors) ? body.errors.map((item) => item.msg || item.message || item.path || item.field).filter(Boolean) : []
+  const message = [body?.message || error.message || "Request failed", ...messages].join(" · ")
+  return Promise.reject(Object.assign(new Error(message), { status, errors: body?.errors || [] }))
+})
+export const get = (url, config) => api.get(url, config)
+export const post = (url, data, config) => api.post(url, data, config)
+export const patch = (url, data, config) => api.patch(url, data, config)
