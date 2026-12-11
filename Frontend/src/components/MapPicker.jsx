@@ -1,0 +1,5 @@
+import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet"
+import L from "leaflet"
+const icon=L.divIcon({className:"",html:'<div style="width:18px;height:18px;background:#68c99a;border:3px solid white;border-radius:50%;box-shadow:0 1px 8px #000"></div>',iconSize:[18,18],iconAnchor:[9,9]})
+function ClickMap({onPick}){useMapEvents({click:(e)=>onPick({lat:e.latlng.lat,lng:e.latlng.lng})});return null}
+export default function MapPicker({value,onChange,height="260px"}){const center=value?[value.lat,value.lng]:[21.1458,79.0882];return <div className="rounded-xl overflow-hidden border border-[#28635D]" style={{height}}><MapContainer center={center} zoom={13} scrollWheelZoom style={{height:"100%",width:"100%"}}><TileLayer attribution='&copy; OpenStreetMap contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><ClickMap onPick={onChange}/>{value&&<Marker position={[value.lat,value.lng]} icon={icon} draggable eventHandlers={{dragend:(e)=>{const p=e.target.getLatLng();onChange({lat:p.lat,lng:p.lng})}}}/>}</MapContainer></div>}

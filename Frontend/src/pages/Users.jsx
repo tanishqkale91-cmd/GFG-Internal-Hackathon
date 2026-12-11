@@ -1,0 +1,1 @@
+export default function UsersPage(){return <section className="glass-panel rounded-2xl border border-[#28635D] p-8"><p className="text-[#8BBBB2] text-xs tracking-[.25em]">ADMINISTRATION</p><h1 className="text-3xl font-bold mt-2">Users</h1><p className="text-[#A5C1BB] mt-5">User management is not available in this version</p></section>}
