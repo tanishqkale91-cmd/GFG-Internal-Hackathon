@@ -1,8 +1,12 @@
-/* oxlint-disable react/set-state-in-effect -- Initial data loading synchronizes the loading indicator from an effect. */
-import { useCallback, useEffect, useState } from "react"
-import OperationsMap from "./OperationsMap"
-import { listVehicles } from "../services/vehicles"
-import { activeRoadblocks } from "../services/roadblocks"
-import { activeTraffic } from "../services/traffic"
-import { subscribe } from "../services/socket"
-export default function LiveMap(){const [vehicles,setVehicles]=useState([]),[roads,setRoads]=useState([]),[traffic,setTraffic]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState("");const load=useCallback(async()=>{setLoading(true);setError("");try{const [v,r,t]=await Promise.all([listVehicles(),activeRoadblocks(),activeTraffic()]);setVehicles(v.vehicles||[]);setRoads(r||[]);setTraffic(t||[])}catch(e){setError(e.message)}finally{setLoading(false)}},[]);useEffect(()=>{load();const offs=[subscribe("vehicle:location",event=>setVehicles(vs=>vs.map(v=>String(v._id)===String(event.vehicleId)?{...v,currentLocation:event.location,lastLocationUpdate:event.timestamp}:v))),subscribe("roadblock:updated",record=>setRoads(rs=>record.active===false?rs.filter(r=>r._id!==record._id):[record,...rs.filter(r=>r._id!==record._id)])),subscribe("traffic:updated",record=>setTraffic(ts=>record.active===false?ts.filter(t=>t._id!==record._id):[record,...ts.filter(t=>t._id!==record._id)]))];const retry=()=>load();window.addEventListener("app:socket-reconnect",retry);return()=>{offs.forEach(f=>f());window.removeEventListener("app:socket-reconnect",retry)}},[load]);return <div className="space-y-5"><div><p className="text-[#8BBBB2] text-xs tracking-[.25em]">LIVE OPERATIONS</p><h1 className="text-3xl font-bold mt-2">Live Map</h1><p className="text-[#A5C1BB] mt-2">Vehicles, active roadblocks and reported traffic.</p></div>{error&&<p role="alert" className="text-red-300">{error}<button onClick={load} className="ml-3 underline">Retry</button></p>}{loading?<div className="h-96 animate-pulse rounded-2xl bg-white/5"/>:<OperationsMap vehicles={vehicles.filter(v=>v.isActive)} roadblocks={roads} traffic={traffic}/>}<div className="flex flex-wrap gap-4 text-xs text-[#A5C1BB]"><span>● Available vehicle</span><span className="text-[#e4776b]">● Assigned vehicle / full closure</span><span className="text-amber-300">● Partial closure / moderate traffic</span><span>Items marked simulated show “Simulated” in their map popup.</span></div></div>}
+import LiveOperationsPanel from "./LiveOperationsPanel"
+
+export default function LiveMap() {
+  return <div className="space-y-5">
+    <div>
+      <p className="text-[#8BBBB2] text-xs tracking-[.25em]">LIVE OPERATIONS</p>
+      <h1 className="text-3xl font-bold mt-2">Live Map</h1>
+      <p className="text-[#A5C1BB] mt-2">Vehicles, active roadblocks and reported traffic.</p>
+    </div>
+    <LiveOperationsPanel height="560px" />
+  </div>
+}
