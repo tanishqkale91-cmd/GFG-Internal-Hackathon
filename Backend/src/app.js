@@ -16,6 +16,7 @@ import trackingRouter from "./routes/tracking.routes.js"
 import { errorHandler, notFound } from "./middlewares/error.middleware.js"
 
 const app = express()
+app.set("trust proxy", 1)
 app.use(helmet())
 const corsOrigins = process.env.CORS_ORIGIN?.split(",").map((origin) => origin.trim()).filter(Boolean)
 
