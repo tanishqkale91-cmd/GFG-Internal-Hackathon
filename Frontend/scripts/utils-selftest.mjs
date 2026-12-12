@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { toLeaflet, routeToLatLngs, mapBoundsKey, appendTrail, sortVehiclesForFollow, formatDistance, formatMinutes } from "../src/utils/geo.js"
 import { ROLES, canAccess, navItemsForRole } from "../src/utils/roles.js"
+import { filterByCountry, normalizePhotonFeature } from "../src/utils/geocode.js"
 const cases = [
   ["coordinate flipping", () => assert.deepEqual(toLeaflet([79.0882, 21.1458]), [21.1458, 79.0882])],
   ["LineString route conversion", () => assert.deepEqual(routeToLatLngs({ type: "LineString", coordinates: [[79,21],[80,22]] }), [[21,79],[22,80]])],
@@ -15,6 +16,8 @@ const cases = [
   ["unavailable distance", () => assert.equal(formatDistance(null), "Unavailable")],
   ["unavailable minutes", () => assert.equal(formatMinutes(null), "Unavailable")],
   ["rounded minutes", () => assert.equal(formatMinutes(12.4), "12 min")],
+  ["Photon feature normalization composes coordinates and de-duplicates address parts", () => assert.deepEqual(normalizePhotonFeature({geometry:{coordinates:[79.1,21.2]},properties:{name:"Civil Hospital",street:"Station Road",housenumber:"12",district:"Nagpur",city:"nagpur",state:"Maharashtra",country:"India",osm_value:"hospital"}}),{displayName:"Civil Hospital, Station Road 12, Nagpur, Maharashtra, India",lat:21.2,lng:79.1,type:"hospital"})],
+  ["Photon country filtering keeps India features case insensitively", () => assert.deepEqual(filterByCountry([{properties:{countrycode:"IN"}},{properties:{countrycode:"de"}}]),[{properties:{countrycode:"IN"}}])],
   ["role access rules", () => { assert.equal(canAccess(ROLES.REQUESTER,"dispatch"),false); assert.equal(canAccess(ROLES.DISPATCHER,"dispatch"),true); assert.equal(canAccess(ROLES.ADMIN,"dispatch"),true) }],
   ["roadblock management is admin only", () => { assert.equal(canAccess(ROLES.REQUESTER,"roadblockManagement"),false); assert.equal(canAccess(ROLES.DISPATCHER,"roadblockManagement"),false); assert.equal(canAccess(ROLES.ADMIN,"roadblockManagement"),true) }],
   ["user page is admin only", () => { assert.equal(canAccess(ROLES.REQUESTER,"users"),false); assert.equal(canAccess(ROLES.DISPATCHER,"users"),false); assert.equal(canAccess(ROLES.ADMIN,"users"),true) }],
