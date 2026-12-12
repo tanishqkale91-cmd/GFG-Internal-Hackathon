@@ -26,6 +26,8 @@ The API defaults to `http://localhost:8000`. Use `Authorization: Bearer <accessT
 | ROUTE_CACHE_TTL_SECONDS | `300`; `0` disables route cache |
 | NOMINATIM_BASE_URL | public Nominatim endpoint |
 | NOMINATIM_USER_AGENT | identifying user agent with contact information (required for geocoding) |
+| PHOTON_BASE_URL | `https://photon.komoot.io` fallback geocoder |
+| GEOCODE_CENTER | `21.1458,79.0882` search bias (`lat,lng`) |
 | GEOCODE_COUNTRY_CODES | `in` |
 | GEOCODE_VIEWBOX | `78.95,21.25,79.25,21.03` bias bounds |
 | SIM_AUTO_START | `false`; start simulation after dispatch |
@@ -71,4 +73,4 @@ Set demo requester credentials in `.env`, then run `npm run seed:users`, `npm ru
 
 ## Limitations
 
-OSRM and Nominatim are external providers. Routes and ETA do not use live traffic; ETA is an estimate. Vehicle movement is simulated. Traffic and roadblock data is user/admin reported or simulated and labelled with `dataSource`.
+OSRM and Nominatim are external providers. Routes and ETA do not use live traffic; ETA is an estimate. Vehicle movement is simulated. Traffic and roadblock data is user/admin reported or simulated and labelled with `dataSource`. Geocoding uses Nominatim with a Photon fallback; both are free public services with usage limits.
