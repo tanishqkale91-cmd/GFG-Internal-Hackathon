@@ -35,8 +35,9 @@ const logProviderFailure = (provider, error) => {
     }
 }
 
-const upstreamStatus = (error) => error.response?.status
-    ?? (error.code ? String(error.code) : "unknown error")
+const upstreamStatus = (error) => error.response?.status != null
+    ? `HTTP ${error.response.status}`
+    : (error.code ? String(error.code) : "unknown error")
 const isTimeout = (error) => ["ECONNABORTED", "ETIMEDOUT"].includes(error.code)
 const toApiError = (error) => new ApiError(
     isTimeout(error) ? 504 : 502,
