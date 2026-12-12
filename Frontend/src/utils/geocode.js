@@ -3,7 +3,7 @@ export function normalizePhotonFeature(feature = {}) {
   const coordinates = feature.geometry?.coordinates || []
   const parts = [
     properties.name,
-    [properties.street, properties.housenumber].filter(Boolean).join(" "),
+    [properties.housenumber, properties.street].filter(Boolean).join(" "),
     properties.district,
     properties.city,
     properties.state,
